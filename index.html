@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>ブロック崩し</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: "Hiragino Kaku Gothic ProN", "Meiryo", system-ui, sans-serif;
+      background: #111;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      touch-action: none;
+    }
+    .wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    canvas {
+      background: #000;
+      border-radius: 12px;
+      box-shadow: 0 0 16px rgba(0,0,0,0.7);
+      touch-action: none;
+      width: min(90vw, 480px);
+      height: min(80vh, 640px);
+    }
+    .info {
+      font-size: 14px;
+      text-align: center;
+      line-height: 1.5;
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <canvas id="gameCanvas" width="480" height="640"></canvas>
+    <div class="info">
+      PC：← →（または A / D）で移動<br>
+      スマホ・タブレット：画面をスライドしてバーを動かす<br>
+      クリック / タップでスタート・リスタート
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const PADDLE_WIDTH = 80;
+    const PADDLE_HEIGHT = 12;
+    const PADDLE_MARGIN_BOTTOM = 30;
+
+    const BALL_RADIUS = 7;
+
+    const BRICK_ROW_COUNT = 5;
+    const BRICK_COLUMN_COUNT = 8;
+    const BRICK_WIDTH = 50;
+    const BRICK_HEIGHT = 18;
+    const BRICK_PADDING = 8;
+    const BRICK_OFFSET_TOP = 60;
+    const BRICK_OFFSET_LEFT = (canvas.width - (BRICK_COLUMN_COUNT * (BRICK_WIDTH + BRICK_PADDING) - BRICK_PADDING)) / 2;
+
+    const PADDLE_SPEED = 7;
+    const BALL_SPEED = 4;
+
+    let paddleX;
+    let ballX, ballY, ballDX, ballDY;
+    let bricks = [];
+    let rightPressed = false;
+    let leftPressed = false;
+    let score = 0;
+    let lives = 3;
+    let gameRunning = false;
+    let gameOver = false;
+    let gameCleared = false;
+
+    function initBricks() {
+      bricks = [];
+      for (let c = 0; c < BRICK_COLUMN_COUNT; c++) {
+        bricks[c] = [];
+        for (let r = 0; r < BRICK_ROW_COUNT; r++) {
+          bricks[c][r] = {
+            x: 0,
+            y: 0,
+            status: 1
+          };
+        }
+      }
+    }
+
+    function resetBallAndPaddle() {
+      paddleX = (canvas.width - PADDLE_WIDTH) / 2;
+      ballX = canvas.width / 2;
+      ballY = canvas.height - PADDLE_MARGIN_BOTTOM - PADDLE_HEIGHT - BALL_RADIUS - 2;
+      ballDX = BALL_SPEED * (Math.random() < 0.5 ? -1 : 1);
+      ballDY = -BALL_SPEED;
+    }
+
+    function startNewGame() {
+      score = 0;
+      lives = 3;
+      gameOver = false;
+      gameCleared = false;
+      initBricks();
+      resetBallAndPaddle();
+      gameRunning = true;
+    }
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "Right" || e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+        rightPressed = true;
+      } else if (e.key === "Left" || e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+        leftPressed = true;
+      } else if (e.key === " " || e.key === "Enter") {
+        if (!gameRunning) {
+          startNewGame();
+        }
+      }
+    });
+
+    document.addEventListener("keyup", e => {
+      if (e.key === "Right" || e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+        rightPressed = false;
+      } else if (e.key === "Left" || e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+        leftPressed = false;
+      }
+    });
+
+    function handlePointer(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const scaleX = canvas.width / rect.width;
+      paddleX = x * scaleX - PADDLE_WIDTH / 2;
+      if (paddleX < 0) paddleX = 0;
+      if (paddleX + PADDLE_WIDTH > canvas.width) paddleX = canvas.width - PADDLE_WIDTH;
+    }
+
+    canvas.addEventListener("mousemove", e => {
+      handlePointer(e.clientX);
+    });
+
+    canvas.addEventListener("touchmove", e => {
+      if (e.touches.length > 0) {
+        handlePointer(e.touches[0].clientX);
+      }
+      e.preventDefault();
+    }, { passive: false });
+
+    canvas.addEventListener("click", () => {
+      if (!gameRunning) {
+        startNewGame();
+      }
+    });
+    canvas.addEventListener("touchend", () => {
+      if (!gameRunning) {
+        startNewGame();
+      }
+    });
+
+    function drawPaddle() {
+      ctx.beginPath();
+      ctx.roundRect(paddleX, canvas.height - PADDLE_MARGIN_BOTTOM - PADDLE_HEIGHT,
+        PADDLE_WIDTH, PADDLE_HEIGHT, 6);
+      ctx.fillStyle = "#ffcc00";
+      ctx.fill();
+      ctx.closePath();
+    }
+
+    function drawBall() {
+      ctx.beginPath();
+      ctx.arc(ballX, ballY, BALL_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = "#00e1ff";
+      ctx.fill();
+      ctx.closePath();
+    }
+
+    function drawBricks() {
+      for (let c = 0; c < BRICK_COLUMN_COUNT; c++) {
+        for (let r = 0; r < BRICK_ROW_COUNT; r++) {
+          if (bricks[c][r].status === 1) {
+            const brickX = BRICK_OFFSET_LEFT + c * (BRICK_WIDTH + BRICK_PADDING);
+            const brickY = BRICK_OFFSET_TOP + r * (BRICK_HEIGHT + BRICK_PADDING);
+            bricks[c][r].x = brickX;
+            bricks[c][r].y = brickY;
+            ctx.beginPath();
+            const colors = ["#ff6b6b", "#ffb86c", "#f1fa8c", "#50fa7b", "#8be9fd"];
+            ctx.fillStyle = colors[r % colors.length];
+            ctx.roundRect(brickX, brickY, BRICK_WIDTH, BRICK_HEIGHT, 4);
+            ctx.fill();
+            ctx.closePath();
+          }
+        }
+      }
+    }
+
+    function drawScore() {
+      ctx.font = "16px 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif";
+      ctx.fillStyle = "#fff";
+      ctx.fillText("スコア: " + score, 16, 24);
+    }
+
+    function drawLives() {
+      ctx.font = "16px 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif";
+      ctx.fillStyle = "#fff";
+      ctx.fillText("のこり: " + lives, canvas.width - 90, 24);
+    }
+
+    function drawCenterMessage(text, subText) {
+      ctx.font = "24px 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif";
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "center";
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 - 10);
+      if (subText) {
+        ctx.font = "16px 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif";
+        ctx.fillText(subText, canvas.width / 2, canvas.height / 2 + 20);
+      }
+      ctx.textAlign = "start";
+    }
+
+    function collisionDetection() {
+      for (let c = 0; c < BRICK_COLUMN_COUNT; c++) {
+        for (let r = 0; r < BRICK_ROW_COUNT; r++) {
+          const b = bricks[c][r];
+          if (b.status === 1) {
+            if (
+              ballX > b.x &&
+              ballX < b.x + BRICK_WIDTH &&
+              ballY > b.y &&
+              ballY < b.y + BRICK_HEIGHT
+            ) {
+              ballDY = -ballDY;
+              b.status = 0;
+              score += 10;
+
+              if (score === BRICK_ROW_COUNT * BRICK_COLUMN_COUNT * 10) {
+                gameRunning = false;
+                gameCleared = true;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function update() {
+      if (rightPressed) {
+        paddleX += PADDLE_SPEED;
+      } else if (leftPressed) {
+        paddleX -= PADDLE_SPEED;
+      }
+      if (paddleX < 0) paddleX = 0;
+      if (paddleX + PADDLE_WIDTH > canvas.width) {
+        paddleX = canvas.width - PADDLE_WIDTH;
+      }
+
+      ballX += ballDX;
+      ballY += ballDY;
+
+      if (ballX + BALL_RADIUS > canvas.width || ballX - BALL_RADIUS < 0) {
+        ballDX = -ballDX;
+      }
+      if (ballY - BALL_RADIUS < 0) {
+        ballDY = -ballDY;
+      }
+
+      const paddleTop = canvas.height - PADDLE_MARGIN_BOTTOM - PADDLE_HEIGHT;
+      if (
+        ballY + BALL_RADIUS >= paddleTop &&
+        ballY + BALL_RADIUS <= paddleTop + PADDLE_HEIGHT &&
+        ballX >= paddleX &&
+        ballX <= paddleX + PADDLE_WIDTH &&
+        ballDY > 0
+      ) {
+        const hitPos = (ballX - (paddleX + PADDLE_WIDTH / 2)) / (PADDLE_WIDTH / 2);
+        const maxBounceAngle = Math.PI / 3;
+        const bounceAngle = hitPos * maxBounceAngle;
+
+        const speed = Math.sqrt(ballDX * ballDX + ballDY * ballDY);
+        ballDX = speed * Math.sin(bounceAngle);
+        ballDY = -speed * Math.cos(bounceAngle);
+      }
+
+      if (ballY - BALL_RADIUS > canvas.height) {
+        lives--;
+        if (lives > 0) {
+          resetBallAndPaddle();
+        } else {
+          gameRunning = false;
+          gameOver = true;
+        }
+      }
+
+      collisionDetection();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, "#202040");
+      grad.addColorStop(1, "#000000");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawBricks();
+      drawPaddle();
+      drawBall();
+      drawScore();
+      drawLives();
+
+      if (!gameRunning) {
+        if (gameOver) {
+          drawCenterMessage("ゲームオーバー", "クリック / タップで もう一度");
+        } else if (gameCleared) {
+          drawCenterMessage("クリア！", "クリック / タップで もう一度");
+        } else {
+          drawCenterMessage("ブロック崩し", "クリック / タップ / Enter でスタート");
+        }
+      }
+    }
+
+    function loop() {
+      if (gameRunning) {
+        update();
+      }
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    initBricks();
+    resetBallAndPaddle();
+    loop();
+  </script>
+</body>
+</html>
